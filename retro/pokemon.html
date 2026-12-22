@@ -8,18 +8,22 @@
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1020; }
     canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; }
-    #snd {
-      position: fixed; right: 14px; top: 12px; z-index: 5; cursor: pointer; opacity: 0; transition: opacity .4s;
+    #bar { position: fixed; right: 14px; top: 12px; z-index: 5; display: flex; gap: 8px; opacity: 0; transition: opacity .4s; }
+    #bar button {
+      cursor: pointer;
       background: rgba(15,22,40,.55); border: 1px solid rgba(255,255,255,.25); border-radius: 99px;
       color: #fff; font: 600 12px system-ui, sans-serif; padding: 6px 12px;
     }
-    body.awake #snd, #snd:focus-visible { opacity: 1; }
+    body.awake #bar, #bar:has(:focus-visible) { opacity: 1; }
     body:not(.awake) { cursor: none; }
   </style>
 </head>
 <body>
   <canvas id="screen"></canvas>
-  <button id="snd" aria-label="Toggle sound">&#9834; Off</button>
+  <div id="bar">
+    <button id="full" title="Full screen (F)">&#x26F6; Full screen</button>
+    <button id="snd" aria-label="Toggle sound">&#9834; Off</button>
+  </div>
 <script>
 'use strict';
 /* A self-playing monster-catching adventure. Everything is drawn with canvas
@@ -61,7 +65,14 @@ function fit(){
   sprites.clear(); chunks.clear();
 }
 addEventListener('resize',fit); fit();
-let awakeT; addEventListener('pointermove',()=>{ document.body.classList.add('awake'); clearTimeout(awakeT); awakeT=setTimeout(()=>document.body.classList.remove('awake'),2500); });
+let awakeT; const wake=(ms=2500)=>{ document.body.classList.add('awake'); clearTimeout(awakeT); awakeT=setTimeout(()=>document.body.classList.remove('awake'),ms); };
+addEventListener('pointermove',()=>wake()); addEventListener('pointerdown',()=>wake()); wake(5000); // show the buttons briefly on load
+/* full screen: the button or the F key */
+const fullBtn=document.getElementById('full'),root=document.documentElement,askFull=root.requestFullscreen||root.webkitRequestFullscreen,isFull=()=>document.fullscreenElement||document.webkitFullscreenElement;
+async function toggleFull(){ try{ await (isFull()?(document.exitFullscreen||document.webkitExitFullscreen).call(document):askFull.call(root)); }catch{ /* the browser said no; stay as we are */ } }
+if(!askFull) fullBtn.hidden=true; else { fullBtn.onclick=()=>{ fullBtn.blur(); toggleFull(); };
+  addEventListener('keydown',e=>{ if(e.key.toLowerCase()==='f'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey) toggleFull(); });
+  for(const ev of ['fullscreenchange','webkitfullscreenchange']) document.addEventListener(ev,()=>{ fullBtn.textContent=isFull()?'\u26F6 Exit full screen':'\u26F6 Full screen'; }); }
 function canvas(w,h){ const c=document.createElement('canvas'); c.width=max(1,Math.ceil(w)); c.height=max(1,Math.ceil(h)); return c; }
 /* draw into another context with the same drawing helpers */
 function into(ctx2,fn){ const o=g; g=ctx2; try{ fn(); }finally{ g=o; } }
@@ -738,6 +749,7 @@ const emote=(who,k,n=60)=>S.emote.push({who,k,t:0,n});
 
 /* ================= battle ================= */
 let B=null; const fx=[], fxd=[]; // particles; timed custom drawings
+addEventListener('resize',()=>{ if(B){ B.gap=VW*.45; B.rise=VH*.26; } });
 const pt=o=>{ fx.push({vx:0,vy:0,ay:0,t:0,life:40,s0:10,s1:0,rot:0,vr:0,delay:0,...o}); return o; };
 const paintFx=(life,draw,o={})=>fxd.push({t:0,life,draw,...o});
 /* actor positions: feet on the platforms */
@@ -934,7 +946,7 @@ let AC=null, master=null, bus=null, noiseBuf=null, sndOn=false, duckTo=0; const 
 function audioGraph(){ master=AC.createGain(); master.gain.value=.4; const lim=AC.createDynamicsCompressor(); lim.threshold.value=-8; lim.ratio.value=12; lim.attack.value=.003; lim.release.value=.2; master.connect(lim); lim.connect(AC.destination);
   bus=AC.createGain(); bus.connect(master); const echo=AC.createDelay(1),fb=AC.createGain(),wet=AC.createGain(); echo.delayTime.value=.31; fb.gain.value=.3; wet.gain.value=.22; bus.connect(echo); echo.connect(fb); fb.connect(echo); echo.connect(wet); wet.connect(master);
   noiseBuf=AC.createBuffer(1,AC.sampleRate,AC.sampleRate); const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1; }
-sndBtn.onclick=()=>{ if(!AC){ AC=new (window.AudioContext||window.webkitAudioContext)(); audioGraph(); setInterval(tickMusic,100); }
+sndBtn.onclick=()=>{ sndBtn.blur(); if(!AC){ AC=new (window.AudioContext||window.webkitAudioContext)(); audioGraph(); setInterval(tickMusic,100); }
   sndOn=!sndOn; if(sndOn) AC.resume(); else AC.suspend(); sndBtn.textContent=sndOn?'\u266A On':'\u266A Off'; };
 document.addEventListener('visibilitychange',()=>{ if(AC&&sndOn) document.hidden?AC.suspend():AC.resume(); });
 function tone(f0,f1,d,v=.5,w=0,type='triangle'){ if(!sndOn) return; const t=AC.currentTime+w,o=AC.createOscillator(),a=AC.createGain();
