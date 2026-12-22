@@ -711,7 +711,8 @@ function drawRoom(m,t){ const w=m.w*T,h=m.h*T,z=ZONES[m.zone],K=m.kind, fl=K==='
 
 /* ================= engine ================= */
 /* One generator drives everything ("yield" = wait one tick, TPS per second); effects run beside it. */
-const TPS=20; // slow on purpose: people need time to read. Drawing blends between ticks, so motion stays smooth.
+const TPS=26; // pace of all motion. Drawing blends between ticks, so it stays smooth. Reading times use secs() so they don't change with it.
+const secs=s=>Math.round(s*TPS);
 const S={tick:0,now:0,at:0,titleT:0,fameT:0,scene:'title',map:world,zoom:1,cam:{x:0,y:0},fade:0,wipe:0,flash:0,shake:0,clock:.12,banner:null,emote:[],parts:[],healing:0,steps:0};
 const pl={x:28,y:62,px:0,py:0,dir:'down',ph:0,mv:0}, fo={x:28,y:61,px:0,py:0,dir:'down'};
 let G=null; // the current journey
@@ -719,8 +720,8 @@ let dlg=null,menu=null;
 function* wait(n){ for(let i=0;i<n;i++) yield; }
 function* tween(n,f){ for(let i=1;i<=n;i++){ f(i/n); yield; } }
 const fadeOut=function*(){ yield* tween(16,k=>S.fade=k); }, fadeIn=function*(){ yield* tween(16,k=>S.fade=1-k); };
-function* say(s,hold=1){ dlg={s,n:0}; while(dlg.n<s.length){ dlg.n+=1.8; yield; } dlg.done=true; yield* wait(TPS*(1.2+s.length*.055)*(.7+.3*hold)); dlg=null; }
-function* choose(m,target){ m.cur=m.cur||0; menu=m; const cols=m.cols||1; yield* wait(m.kind==='moves'||m.kind==='team'?RI(30,44):RI(14,24)); if(m.items.length>2&&chance(.09)){ const d=(target+1)%m.items.length; m.cur=d; SFX.cur(); yield* wait(RI(14,22)); }
+function* say(s,hold=1){ dlg={s,n:0}; while(dlg.n<s.length){ dlg.n+=36/TPS; yield; } dlg.done=true; yield* wait(secs((1.2+s.length*.055)*(.7+.3*hold))); dlg=null; }
+function* choose(m,target){ m.cur=m.cur||0; menu=m; const cols=m.cols||1; yield* wait(m.kind==='moves'||m.kind==='team'?secs(R(1.5,2.2)):RI(14,24)); if(m.items.length>2&&chance(.09)){ const d=(target+1)%m.items.length; m.cur=d; SFX.cur(); yield* wait(RI(14,22)); }
   let guard=20; while(m.cur!==target&&guard--){ const r=floor(m.cur/cols),tr=floor(target/cols); m.cur=r!==tr&&target%cols===m.cur%cols||r!==tr&&chance(.5)?clamp(m.cur+(tr>r?cols:-cols),0,m.items.length-1):target%cols!==m.cur%cols?m.cur+(target%cols>m.cur%cols?1:-1):clamp(m.cur+(tr>r?cols:-cols),0,m.items.length-1); SFX.cur(); yield* wait(RI(7,12)); }
   m.cur=target; yield* wait(RI(10,20)); m.press=8; SFX.ok(); while(m.press-->0) yield; menu=null; }
 const place=(m,x,y,dir)=>{ S.map=m; Object.assign(pl,{x,y,px:x*T,py:y*T,dir,mv:0}); Object.assign(fo,{x,y,px:x*T,py:y*T,dir}); fo.hide=true; camSnap(); };
@@ -833,7 +834,7 @@ function* useMove(s,name){ const a=B[s],o=other(s),d=B[o],m=MOVES[name];
   if(a.m.status==='frz'){ if(chance(.6)){ yield* say(`${label(s)} is frozen solid!`,.6); return; } a.m.status=null; yield* say(`${label(s)} thawed out!`,.6); }
   if(a.m.status==='para'&&chance(.22)){ burst(mid(s).x,mid(s).y,'spark',8,4); yield* say(`${label(s)} is paralyzed and can't move!`,.6); return; }
   if(a.flinch){ a.flinch=false; yield* say(`${label(s)} flinched!`,.6); return; }
-  dlg={s:`${label(s)} used ${name}!`,n:99,type:m.type}; yield* wait(30);
+  dlg={s:`${label(s)} used ${name}!`,n:99,type:m.type}; yield* wait(secs(1.8));
   const selfOnly=m.heal||m.stat&&!m.pow&&m.stat[0]==='me'; if(!selfOnly&&!chance(m.acc)){ const q=o==='me'?-1:1; yield* tween(10,k=>d.ox=q*50*sin(k*PI/2)); yield* tween(10,k=>d.ox=q*50*(1-k)); yield* say(`${label(o)} dodged it!`,.6); return; }
   yield* ANIM[m.anim](s,o,m); 
   if(m.pow){ const crit=chance(m.crit?.25:.07)?1.6:1,e=effMul(m.type,DEX[d.m.sp].types),dm=max(1,round(calc(a,d,m,crit)*R(.88,1))); (e>1||crit>1?SFX.big:SFX.hit)(); popDmg(o,dm,e,crit); run2(hurt(o,e>1||crit>1)); const real=min(dm,d.m.hp); yield* hpTo(o,d.m.hp-dm); 
@@ -849,7 +850,7 @@ function* recall(s){ const a=B[s]; a.tint='#ff8a9a'; yield* tween(16,k=>{ a.ta=k
 function* faint(s){ const a=B[s]; SFX.faint(); yield* tween(26,k=>{ a.oy=k*k*70; a.a=1-k; a.sy=1-k*.4; }); a.vis=false; a.a=1; a.oy=0; a.sy=1; a.m.status=null; yield* say(`${label(s)} fainted!`,.8); }
 function* gainXp(foe){ const alive=G.party.filter(m=>m.hp>0); for(const m of alive){ const lead=m===B.me.m; let x=round(foe.lv*(B.trainer?11:9)*clamp(foe.lv/m.lv,.35,1.6)**2*(lead?1:.62)); m.xp+=x; if(lead) dlg={s:`${m.sp} gained ${x} experience!`,n:99}; let first=true;
     while(m.xp>=xpFor(m.lv)&&m.lv<70){ if(lead){ const f=B.me.xp; yield* tween(22,k=>B.me.xp=lerp(f,1,k)); B.me.xp=0; } m.xp-=xpFor(m.lv); m.lv++; restat(m); if(lead) B.me.hp=m.hp; const nw=DEX[m.sp].learn.filter((n,i)=>LEARN_AT[i]===m.lv&&!m.moves.includes(n)); if(lead||nw.length){ if(first||lead){ SFX.lvl(); if(lead){ const c=mid('me'); burst(c.x,c.y,'glit',16,7,{c:'#ffe88a'}); } yield* say(`${m.sp} grew to level ${m.lv}!`,.7); } first=false; } for(const n of nw){ const out=teach(m,n); SFX.item(); yield* say(typeof out==='string'?`${m.sp} forgot ${out} and learned ${n}!`:`${m.sp} learned ${n}!`,.8); } }
-    if(lead){ const f=B.me.xp,to=m.xp/xpFor(m.lv); yield* tween(22,k=>B.me.xp=lerp(f,to,k)); yield* wait(12); dlg=null; } } }
+    if(lead){ const f=B.me.xp,to=m.xp/xpFor(m.lv); yield* tween(22,k=>B.me.xp=lerp(f,to,k)); yield* wait(secs(.9)); dlg=null; } } }
 function* throwOrb(){ G.orbs--; const p=spot('me'),f=B.foe,q=spot('foe'),o={x:0,y:0,r:0,vis:true,open:0}; B.orb=o; SFX.thr(); const tx=q.x,ty=q.y-120; yield* tween(30,k=>{ o.x=lerp(p.x,tx,k); o.y=lerp(p.y-140,ty,k)-sin(k*PI)*170; o.r=k*16; }); SFX.cast(); f.tint='#ff9ab0'; glowAt(tx,ty); yield* tween(18,k=>{ f.sx=f.sy=1-k; f.ta=k; f.oy=-60*k; }); f.vis=false; f.oy=0; f.sx=f.sy=1; f.ta=0;
   yield* tween(22,k=>{ const b=abs(cos(k*PI*2.5))*(1-k); o.y=lerp(q.y-14,ty,b); }); o.y=q.y-14; const m=f.m,rate=clamp((1-m.hp/m.max)*.75+(m.status?.18:0)+(B.legend?0:.12)+(G.party.length<3?.2:0),.06,.95),ok=chance(rate),n=ok?3:RI(1,2); for(let i=0;i<n;i++){ yield* wait(28); SFX.wob(); yield* tween(22,k=>o.r=sin(k*TAU)*.5); o.r=0; } yield* wait(22);
   if(ok){ SFX.got(); burst(o.x,o.y,'star',12,6,{c:'#ffe04a'}); o.done=true; yield* say(`Gotcha! ${m.sp} was caught!`); G.dex.add(m.sp); G.caught++; m.hp=max(1,m.hp); if(G.party.length<6){ G.party.push(m); yield* say(`${m.sp} joined the team!`,.8); } else { const w=G.party.slice(1).sort((a,b)=>a.lv-b.lv)[0]; if(m.lv>=w.lv||B.legend){ G.party[G.party.indexOf(w)]=m; yield* say(`${w.sp} went to rest at the ranch. ${m.sp} joined the team!`,.9); } else yield* say(`${m.sp} was sent to the ranch.`,.8); } B.over='caught'; }
@@ -865,17 +866,17 @@ function* battle(foes,o={}){ const z=S.map===world?world.zone[ix(pl.x,pl.y)]:S.m
   fx.length=fxd.length=side.length=0; const first=G.party.find(m=>m.hp>0); B={zone:z,indoor:!tall,trainer:o.trainer,legend:o.legend,look:o.look,me:actor(first),foe:actor(foes[0]),foes,over:null,intro:1,t:0,gap:VW*.45,rise:VH*.26}; S.scene='battle'; dlg=menu=null; if(!o.trainer) B.foe.vis=true; B.foe.ox=o.trainer?0:VW*.5; B.tr=1;
   run2(tween(26,k=>S.wipe=1-k)); yield* tween(44,k=>{ B.intro=1-easeOut(k); if(!o.trainer) B.foe.ox=VW*.5*(1-easeOut(k)); }); B.showFoe=!o.trainer;
   if(o.trainer){ yield* say(`${o.title||o.trainer} wants to battle!`); run2(tween(24,k=>B.leave=k)); yield* say(`${o.trainer} sent out ${foes[0].sp}!`,.4); yield* sendOut('foe',foes[0],1); B.showFoe=true; } else yield* say(o.legend?`The legendary ${foes[0].sp} appeared!`:`A wild ${foes[0].sp} appeared!`,.8);
-  run2(tween(22,k=>B.heroGone=k)); dlg={s:`Go, ${first.sp}!`,n:99}; yield* wait(12); yield* sendOut('me',first,1); B.showMe=true; dlg=null; yield* wait(10);
+  run2(tween(22,k=>B.heroGone=k)); dlg={s:`Go, ${first.sp}!`,n:99}; yield* wait(secs(1.1)); yield* sendOut('me',first,1); B.showMe=true; dlg=null; yield* wait(10);
   while(!B.over){ const p=yield* playerTurn(),fm=pickMove(B.foe,B.me,!!o.trainer); const seq=[];
     if(p.k==='run'){ if(chance(.85)){ SFX.door(); yield* say('Got away safely!',.7); B.over='ran'; break; } yield* say("Couldn't get away!",.7); }
     else if(p.k==='orb'){ dlg={s:`${PNAME} threw a Catch Orb!`,n:99}; yield* throwOrb(); if(B.over) break; }
     else if(p.k==='potion'){ G.potions--; yield* say(`${PNAME} used a Potion on ${B.me.m.sp}!`,.5); yield* ANIM.heal('me','foe',{type:'N'}); yield* hpTo('me',B.me.m.hp+max(30,B.me.m.max*.6)); }
-    else if(p.k==='switch'){ yield* say(`${B.me.m.sp}, come back!`,.4); yield* recall('me'); dlg={s:`Go, ${p.m.sp}!`,n:99}; yield* sendOut('me',p.m); dlg=null; }
+    else if(p.k==='switch'){ yield* say(`${B.me.m.sp}, come back!`,.4); yield* recall('me'); dlg={s:`Go, ${p.m.sp}!`,n:99}; yield* sendOut('me',p.m); yield* wait(secs(.6)); dlg=null; }
     const sp=s=>B[s].m.spd*stage(B[s].st.spd)*(B[s].m.status==='para'?.5:1); if(p.k==='move'){ const a=MOVES[p.n].first,b=MOVES[fm].first; (a&&!b||a===b&&sp('me')>=sp('foe'))?seq.push(['me',p.n],['foe',fm]):seq.push(['foe',fm],['me',p.n]); } else seq.push(['foe',fm]);
     for(const [s,n] of seq){ if(B.me.m.hp<=0||B.foe.m.hp<=0) break; yield* useMove(s,n); dlg=null; yield* wait(8); } B.me.flinch=B.foe.flinch=false;
-    for(const s of ['me','foe']){ const a=B[s]; if(B.me.m.hp>0&&B.foe.m.hp>0&&(a.m.status==='burn'||a.m.status==='pois')){ const c=mid(s); burst(c.x,c.y,a.m.status==='burn'?'flame':'acid',8,4); dlg={s:`${label(s)} is hurt by ${a.m.status==='burn'?'its burn':'poison'}!`,n:99}; yield* hpTo(s,a.m.hp-max(1,a.m.max/14)); yield* wait(14); dlg=null; } }
+    for(const s of ['me','foe']){ const a=B[s]; if(B.me.m.hp>0&&B.foe.m.hp>0&&(a.m.status==='burn'||a.m.status==='pois')){ const c=mid(s); burst(c.x,c.y,a.m.status==='burn'?'flame':'acid',8,4); dlg={s:`${label(s)} is hurt by ${a.m.status==='burn'?'its burn':'poison'}!`,n:99}; yield* hpTo(s,a.m.hp-max(1,a.m.max/14)); yield* wait(secs(1.8)); dlg=null; } }
     if(B.foe.m.hp<=0){ yield* faint('foe'); B.showFoe=false; if(B.me.m.hp>0) yield* gainXp(B.foe.m); const nx=foes.find(m=>m.hp>0); if(nx){ yield* say(`${o.trainer} sent out ${nx.sp}!`,.4); yield* sendOut('foe',nx); B.showFoe=true; } else B.over='win'; }
-    if(B.me.m.hp<=0){ yield* faint('me'); const nx=G.party.map((m,i)=>[m,i]).filter(e=>e[0].hp>0); if(!nx.length) B.over='lose'; else if(!B.over){ const best=nx.sort((a,b)=>effMul(DEX[b[0].sp].types[0],DEX[B.foe.m.sp].types)*b[0].lv*b[0].hp/b[0].max-effMul(DEX[a[0].sp].types[0],DEX[B.foe.m.sp].types)*a[0].lv*a[0].hp/a[0].max)[0]; yield* choose({kind:'team',items:G.party,cur:0},best[1]); dlg={s:`Go, ${best[0].sp}!`,n:99}; yield* sendOut('me',best[0]); dlg=null; } } }
+    if(B.me.m.hp<=0){ yield* faint('me'); const nx=G.party.map((m,i)=>[m,i]).filter(e=>e[0].hp>0); if(!nx.length) B.over='lose'; else if(!B.over){ const best=nx.sort((a,b)=>effMul(DEX[b[0].sp].types[0],DEX[B.foe.m.sp].types)*b[0].lv*b[0].hp/b[0].max-effMul(DEX[a[0].sp].types[0],DEX[B.foe.m.sp].types)*a[0].lv*a[0].hp/a[0].max)[0]; yield* choose({kind:'team',items:G.party,cur:0},best[1]); dlg={s:`Go, ${best[0].sp}!`,n:99}; yield* sendOut('me',best[0]); yield* wait(secs(.6)); dlg=null; } } }
   const res=B.over; if(res==='win'&&o.trainer){ yield* say(`${PNAME} defeated ${o.title||o.trainer}!`); if(o.lose) yield* say(`${o.trainer}: ${o.lose}`); const c=foes[0].lv*18; G.coins+=c; } if(res==='win') G.wins++; G.party.forEach(m=>{ if(m.status==='slp'||m.status==='frz') m.status=null; });
   if(res==='lose') yield* say(`${PNAME} is out of partners...`);
   yield* fadeOut(); S.scene='world'; B=null; S.wipe=0; side.length=fx.length=fxd.length=0; yield* fadeIn(); if(res!=='lose') for(const m of G.party) if(DEX[m.sp].evo&&m.lv>=DEX[m.sp].evoAt&&m.hp>0) yield* evolve(m);
@@ -916,8 +917,8 @@ function* goItem(z){ const its=world.items.filter(i=>i.zone===z&&!(i.back>S.tick
 function* goTrainer(z){ const n=world.npcs.find(n=>n.trainer&&n.zone===z&&!G.beat.has(n)); if(n) yield* walk((a,b)=>{ const [dx,dy]=DIRV[n.dir]; for(let i=1;i<4;i++){ if(blocked(world,n.x+dx*i,n.y+dy*i)) return false; if(a===n.x+dx*i&&b===n.y+dy*i) return true; } return false; },n.x,n.y); }
 function* goChat(z){ const ns=world.npcs.filter(n=>n.zone===z&&!n.trainer); if(ns.length){ const n=pick(ns); n.busy=1; if(yield* goNextTo(n)) yield* talk(n); n.busy=0; } }
 function* goSign(z){ const s=world.signs.find(s=>s.zone===z); if(s&&(yield* goNextTo(s))) yield* say(`${ZONES[z].name}. ${{meadow:'Where every adventure begins.',beach:'Mind the Pinchlets.',autumn:'Please rake responsibly.',city:'The town that never blinks.',forest:'Whisper, and it whispers back.',snow:'Bring a scarf.',desert:'Drink water!',volcano:'Swimming strictly prohibited.',gloom:'Visitors welcome. Mostly.'}[ZONES[z].id]}`,.9); }
-function* peekTeam(){ yield* choose({kind:'list',items:['Team','Bag','Map','Close'],w:190,right:1},0); S.screen='team'; yield* wait(200); S.screen=null; }
-function* showMap(to){ S.screen='map'; S.mapTo=to; S.mapT=0; SFX.ok(); yield* wait(230); S.screen=null; }
+function* peekTeam(){ yield* choose({kind:'list',items:['Team','Bag','Map','Close'],w:190,right:1},0); S.screen='team'; yield* wait(secs(10)); S.screen=null; }
+function* showMap(to){ S.screen='map'; S.mapTo=to; S.mapT=0; SFX.ok(); yield* wait(secs(11.5)); S.screen=null; }
 const strength=()=>G.party.slice().sort((a,b)=>b.lv-a.lv).slice(0,3).reduce((a,m,i,l)=>a+m.lv/l.length,0);
 const hurtTeam=()=>G.party.reduce((a,m)=>a+m.hp/m.max,0)/G.party.length<.5||G.party[0].hp<G.party[0].max*.3;
 /* lead with a healthy partner; sometimes give someone new a turn */
@@ -1022,7 +1023,7 @@ function draw(){ g=main; g.setTransform(RS,0,0,RS,0,0); g.globalAlpha=1; g.globa
 
 /* ================= loop ================= */
 let task=director();
-function tick(){ S.tick++; S.at=S.now+=.6/TPS; if(S.badge) S.badge.t++; if(S.banner) S.banner.t++; if(B){ tickActor('me'); tickActor('foe'); } S.clock+=1/(TPS*720); S.mapT++; try{ if(task.next().done) task=director(); }catch(e){ console.error(e); dlg=menu=B=null; S.scene='world'; S.fade=S.wipe=S.flash=0; task=director(); }
+function tick(){ S.tick++; S.at=S.now+=.78/TPS; if(S.badge) S.badge.t++; if(S.banner) S.banner.t++; if(B){ tickActor('me'); tickActor('foe'); } S.clock+=1/(TPS*720); S.mapT++; try{ if(task.next().done) task=director(); }catch(e){ console.error(e); dlg=menu=B=null; S.scene='world'; S.fade=S.wipe=S.flash=0; task=director(); }
   for(let i=side.length-1;i>=0;i--) if(side[i].next().done) side.splice(i,1); tickFx(); tickNpcs(); if(S.shake>0) S.shake=max(0,S.shake-2); if(S.flash>0&&S.scene!=='world') S.flash=max(0,S.flash-.07);
   for(let i=S.parts.length-1;i>=0;i--){ const p=S.parts[i]; p.x+=p.vx; p.y+=p.vy; p.vy+=p.ay; if(++p.t>=p.life) S.parts.splice(i,1); } for(let i=S.emote.length-1;i>=0;i--) if(++S.emote[i].t>=S.emote[i].n) S.emote.splice(i,1); }
 /* Remember moving values before each tick, then draw part-way between the old and new ones. */
@@ -1032,7 +1033,7 @@ const JUMP={px:T*1.5,py:T*1.5,rot:3}; // bigger changes are teleports or resets,
 function remember(){ was.length=0; keep(S,K_S); keep(pl,K_WALK); keep(fo,K_WALK); keep(S.badge,K_T); keep(S.banner,K_T); keep(S.evo,K_EVO); for(const n of S.map.npcs) if(n.mv||n.a!==undefined) keep(n,K_WALK);
   if(B){ keep(B,K_B); keep(B.me,K_ACT); keep(B.foe,K_ACT); keep(B.orb,K_ORB); } for(const p of fx) keep(p,K_FX); for(const p of fxd) keep(p,K_T); for(const p of S.parts) keep(p,K_FX); for(const e of S.emote) keep(e,K_T); }
 function drawBetween(k){ for(const e of was){ const [o,ks,v]=e; e[3]=ks.map((n,i)=>{ const c=o[n]; if(typeof c==='number'&&typeof v[i]==='number'&&c!==v[i]&&abs(c-v[i])<(JUMP[n]||1e9)) o[n]=lerp(v[i],c,k); return c; }); }
-  S.at=S.now-(1-k)*.6/TPS; draw(); S.at=S.now; for(const [o,ks,,c] of was) ks.forEach((n,i)=>{ if(c[i]!==undefined) o[n]=c[i]; }); }
+  S.at=S.now-(1-k)*.78/TPS; draw(); S.at=S.now; for(const [o,ks,,c] of was) ks.forEach((n,i)=>{ if(c[i]!==undefined) o[n]=c[i]; }); }
 let acc=0,last=performance.now();
 function frame(now){ requestAnimationFrame(frame); const dt=clamp(now-last,0,250)/1000*SPEED; last=now; acc+=dt*TPS; while(acc>=1){ acc--; remember(); tick(); } S.camK=1-Math.exp(-5*dt); drawBetween(acc); }
 S.camK=.14; requestAnimationFrame(frame);
